@@ -1434,9 +1434,12 @@ select.form-input{cursor:pointer}
           <div>
             <div style="font-size:20px;font-weight:700">👁️ 직원 조회</div>
             <div style="font-size:12px;color:var(--t2);margin-top:2px">드래그·휠로 이동/확대 · 조직명 클릭 시 상세보기</div>
+            <!-- 회사 문구 + AI Agent 안내 -->
+            <div id="orgview-agent-head" style="margin-top:8px"></div>
           </div>
           <!-- 우측: 통계 + 기준일자 + 버튼 -->
-          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end">
             <!-- 인원 통계 -->
             <div id="orgview-stats" style="display:flex;gap:8px;align-items:center;background:#fff;border:1px solid var(--border);border-radius:var(--r2);padding:8px 14px;font-size:12px"></div>
             <!-- 기준일자 -->
@@ -1452,6 +1455,7 @@ select.form-input{cursor:pointer}
               <button class="btn btn-ghost btn-sm" onclick="downloadExcel()" style="color:#217346;border-color:#217346">📊 Excel</button>
               <button class="btn btn-ghost btn-sm" onclick="downloadPPT()" style="color:#C43E1C;border-color:#C43E1C">📑 PPT</button>
             </div>
+          </div>
           </div>
         </div>
         <!-- 조직도 캔버스 영역 -->
@@ -1720,7 +1724,7 @@ select.form-input{cursor:pointer}
               <table>
                 <thead><tr>
                   <th style="width:60px;text-align:center">정렬</th>
-                  <th>부서코드</th><th>부서명</th><th>상위부서</th><th>부서장</th><th>레벨</th><th>위치</th><th>인원수</th><th style="text-align:center">관리</th>
+                  <th>부서코드</th><th>부서명</th><th>상위부서</th><th>부서장</th><th>레벨</th><th>위치</th><th>인원수</th><th style="text-align:center">사용</th><th style="text-align:center">관리</th>
                 </tr></thead>
                 <tbody id="dept-tbody"></tbody>
               </table>
@@ -4671,7 +4675,7 @@ function wgRefreshEmpDeptOptions(companyId) {
   const deptSel = document.getElementById('emp-dept');
   if (!deptSel) return;
   const cur = deptSel.value;
-  const depts = (window._allDepartments||departments).filter(function(d){ return (d.companyId||DEFAULT_COMPANY_ID) === companyId; });
+  const depts = (window._allDepartments||departments).filter(function(d){ return (d.companyId||DEFAULT_COMPANY_ID) === companyId && (!wgDeptHidden(d) || d.name === cur); });
   deptSel.innerHTML = '<option value="">선택</option>' + depts.map(d=>`<option value="${d.name}">${d.name}</option>`).join('');
   deptSel.value = cur;
 }
@@ -4717,9 +4721,22 @@ function wgConcMark(e, deptName, cid){
   var c = wgConcOf(e, deptName, cid) || {}, own = e.companyId||DEFAULT_COMPANY_ID;
   return Object.assign({}, e, { isConcurrent:true, concurrentTitle:c.title||'', concurrentFromCo: own!==cid ? wgCompanyName(own) : '' });
 }
-function wgCompanyDepartments() {
+// 미사용 부서: 자신 또는 상위 부서가 미사용이면 숨김 (조직도·직원조회·부서 선택 목록에서 빠짐)
+function wgDeptHidden(d, list){
+  list = list || window._allDepartments || departments;
+  var cur = d, guard = 0;
+  while (cur && guard++ < 20) {
+    if (cur.inactive) return true;
+    if (!cur.parent) return false;
+    var pid = cur.parent; cur = list.find(function(x){ return x.id === pid; });
+  }
+  return false;
+}
+// includeInactive=true: 조직 관리 화면처럼 미사용 부서도 보여야 하는 곳
+function wgCompanyDepartments(includeInactive) {
   var cid = wgCurrentViewCompanyId();
-  return (window._allDepartments||departments).filter(function(d){ return (d.companyId||DEFAULT_COMPANY_ID) === cid; });
+  var all = window._allDepartments||departments;
+  return all.filter(function(d){ return (d.companyId||DEFAULT_COMPANY_ID) === cid && (includeInactive === true || !wgDeptHidden(d, all)); });
 }
 function wgCompanyName(id) {
   var c = (window._allCompanies||[]).find(function(x){ return x.id === id; });
@@ -5469,7 +5486,7 @@ function addConcurrentRow(dept='', title='', companyId='') {
   if (dept && !selCo) selCo = wgDeptInCo(dept, ownCo) ? ownCo : ((allDepts.find(d=>d.name===dept)||{}).companyId || DEFAULT_COMPANY_ID);
   let deptOpts = '<option value="">부서 선택</option>';
   cos.forEach(co=>{
-    const ds = allDepts.filter(d=>(d.companyId||DEFAULT_COMPANY_ID)===co.id).sort((a,b)=>(a.sortOrder||99)-(b.sortOrder||99));
+    const ds = allDepts.filter(d=>(d.companyId||DEFAULT_COMPANY_ID)===co.id && (!wgDeptHidden(d, allDepts) || d.name===dept)).sort((a,b)=>(a.sortOrder||99)-(b.sortOrder||99));
     if (!ds.length) return;
     const opts = ds.map(d=>{ const v = co.id+'::'+d.name, on = (d.name===dept && co.id===selCo);
       return `<option value="${v.replace(/"/g,'&quot;')}" ${on?'selected':''}>${d.name}</option>`; }).join('');
@@ -5652,9 +5669,9 @@ function populateEmpFilterDept() {
   if (!companyFilterVisible) {
     deptSource = wgCompanyDepartments();
   } else if (companyF) {
-    deptSource = (window._allDepartments||departments).filter(d => (d.companyId||DEFAULT_COMPANY_ID) === companyF);
+    deptSource = (window._allDepartments||departments).filter(d => (d.companyId||DEFAULT_COMPANY_ID) === companyF && !wgDeptHidden(d));
   } else {
-    deptSource = (window._allDepartments||departments);
+    deptSource = (window._allDepartments||departments).filter(d => !wgDeptHidden(d));
   }
   sel.innerHTML = '<option value="">전체 부서</option>' +
     deptSource.map(d => `<option value="${d.name}" ${cur===d.name?'selected':''}>${d.name}</option>`).join('');
@@ -6088,7 +6105,7 @@ function inviteGoogleWorkspace() {
 // 조직 관리
 // ══════════════════════════════════════════════════
 function renderDeptTable() {
-  const departments = wgCompanyDepartments(); // 지금 보고 있는 회사의 부서만 (전역 departments는 그대로 둠)
+  const departments = wgCompanyDepartments(true); // 지금 보고 있는 회사의 부서만 (전역 departments는 그대로 둠)
   const employees = wgCompanyEmployees();
   const tbody = document.getElementById('dept-tbody');
   if (!tbody) return;
@@ -6100,15 +6117,16 @@ function renderDeptTable() {
   const sorted = [...departments].sort((a,b) => (a.sortOrder||99) - (b.sortOrder||99));
   tbody.innerHTML = sorted.map(d => {
     const parent = departments.find(x => x.id === d.parent);
-    const empCount = employees.filter(e => e.dept === d.name).length;
-    return `<tr>
+    const empCount = employees.filter(e => e.dept === d.name && e.status !== '퇴직').length;
+    const off = !!d.inactive, offByParent = !off && wgDeptHidden(d);
+    return `<tr style="${off||offByParent?'opacity:.5;background:#f8f8f8':''}">
       <td style="text-align:center">
         <input type="number" min="1" max="999" value="${d.sortOrder||''}" placeholder="-"
           style="width:48px;text-align:center;border:1px solid var(--border);border-radius:6px;padding:3px 4px;font-size:12px;background:var(--surface);color:var(--t1)"
           onchange="updateDeptSort('${d.id}', this.value)">
       </td>
       <td style="font-family:monospace;font-size:12px;color:var(--t3)">${d.code}</td>
-      <td style="font-weight:500">${d.name}</td>
+      <td style="font-weight:500">${d.name}${off?' <span class="tag" style="background:#eee;color:#888">미사용</span>':''}${offByParent?' <span class="tag" style="background:#eee;color:#888" title="상위 부서가 미사용">상위 미사용</span>':''}</td>
       <td>${parent ? parent.name : '<span style="color:var(--t3)">-</span>'}</td>
       <td>${d.head||'<span style="color:var(--t3)">-</span>'}</td>
       <td style="text-align:center">
@@ -6121,6 +6139,11 @@ function renderDeptTable() {
           '<span class="tag tag-amber">'+d.position+'</span>'}
       </td>
       <td style="text-align:center"><span class="tag tag-blue">${empCount}명</span></td>
+      <td style="text-align:center">
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:12px" title="체크를 끄면 미사용: 직원 조회·조직도·부서 선택 목록에서 빠집니다 (데이터는 그대로)">
+          <input type="checkbox" ${off?'':'checked'} onchange="toggleDeptActive('${d.id}', this.checked, this)"> ${off?'미사용':'사용'}
+        </label>
+      </td>
       <td style="text-align:center">
         <div style="display:flex;gap:4px;justify-content:center">
           <button class="btn btn-ghost btn-sm" style="padding:3px 8px;font-size:11px;color:var(--ac);border-color:var(--ac)" onclick="openDeptModal('${d.id}')">수정</button>
@@ -6135,7 +6158,7 @@ function renderDeptTable() {
 let orgCollapsed = {};
 
 function renderOrgTree() {
-  const departments = wgCompanyDepartments(); // 지금 보고 있는 회사의 부서만 (전역 departments는 그대로 둠)
+  const departments = wgCompanyDepartments(true); // 지금 보고 있는 회사의 부서만 (전역 departments는 그대로 둠)
   const employees = wgCompanyEmployees();
   const tree = document.getElementById('org-tree');
   if (!tree) return;
@@ -6153,7 +6176,7 @@ function renderOrgTree() {
            onmouseover="this.style.background='var(--surface)'" onmouseout="this.style.background=''">
         <span style="color:var(--t3);font-size:10px;width:10px;flex-shrink:0">${chevron}</span>
         <span style="font-size:13px;flex-shrink:0">${hasChildren?'📂':'📄'}</span>
-        <span style="font-size:13px;font-weight:${level===0?'600':'400'};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${dept.name}</span>
+        <span style="font-size:13px;font-weight:${level===0?'600':'400'};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${dept.name}${dept.inactive?' <span style="font-size:10px;color:#999">(미사용)</span>':''}</span>
         <span class="tag tag-blue" style="font-size:10px;padding:1px 5px;flex-shrink:0">${empCount}</span>
       </div>
       ${!isCollapsed ? children.map(c => buildTree(c, level+1)).join('') : ''}
@@ -6169,12 +6192,12 @@ function toggleOrgNode(id) {
 
 function openDeptModal(id) {
   editingDeptId = id;
-  const companyDepts = wgCompanyDepartments();
+  const companyDepts = wgCompanyDepartments(true);
   const companyEmps = wgCompanyEmployees();
   const parentSel = document.getElementById('dept-parent');
   const headSel = document.getElementById('dept-head');
   parentSel.innerHTML = '<option value="">없음 (최상위)</option>' +
-    companyDepts.filter(d => d.id !== id).map(d=>`<option value="${d.id}">${d.name}</option>`).join('');
+    companyDepts.filter(d => d.id !== id).map(d=>`<option value="${d.id}">${d.name}${d.inactive?' (미사용)':''}</option>`).join('');
   headSel.innerHTML = '<option value="">선택</option>' +
     companyEmps.map(e=>`<option value="${e.name}">${e.name}</option>`).join('');
   if (id) {
@@ -6209,6 +6232,7 @@ function saveDept() {
   const levelVal = document.getElementById('dept-level').value;
   const existingDept = editingDeptId ? departments.find(d => d.id === editingDeptId) : null;
   const deptData = {
+    ...(existingDept || {}),   // 미사용(inactive) 등 이 화면에 없는 값은 그대로 유지
     id: editingDeptId || ('dept_' + Date.now()),
     code, name,
     parent: document.getElementById('dept-parent').value,
@@ -6238,13 +6262,64 @@ function updateDeptSort(id, val) {
   if (d) { d.sortOrder = parseInt(val) || 99; saveDepartments(); renderDeptTable(); }
 }
 
+// 부서 목록 배열에서 제자리 삭제 (전역 departments와 window._allDepartments가 어긋나지 않게)
+function wgDeptRemoveLocal(id){
+  [window._allDepartments, departments].forEach(function(arr){
+    if (!arr) return;
+    for (var i = arr.length-1; i >= 0; i--) if (arr[i].id === id) arr.splice(i, 1);
+  });
+}
 function deleteDept(id) {
-  if (!confirm('이 부서를 삭제하시겠습니까?')) return;
-  departments = departments.filter(d => d.id !== id);
-  saveDepartments();
-  db.collection('departments').doc(id).delete().catch(err => console.error(err));
-  renderDeptTable();
-  showToast('🗑 부서가 삭제되었습니다');
+  const all = window._allDepartments || departments;
+  const d = all.find(x => x.id === id);
+  if (!d) return;
+  const co = d.companyId || DEFAULT_COMPANY_ID;
+  const emps = (window._allEmployees || employees).filter(e => e.dept === d.name && (e.companyId||DEFAULT_COMPANY_ID) === co && e.status !== '퇴직');
+  const kids = all.filter(x => x.parent === id);
+  if (emps.length || kids.length) {
+    const why = (emps.length ? '· 소속 직원 '+emps.length+'명 ('+emps.slice(0,5).map(e=>e.name).join(', ')+(emps.length>5?' 외':'')+')\n' : '')
+              + (kids.length ? '· 하위 부서 '+kids.length+'개 ('+kids.slice(0,5).map(x=>x.name).join(', ')+')\n' : '');
+    if (confirm('"'+d.name+'"은(는) 지금 삭제할 수 없습니다.\n\n'+why+'\n직원을 다른 부서로 옮기고 하위 부서를 정리한 뒤 삭제하거나,\n대신 [미사용]으로 바꿔 직원 조회·조직도에서 숨길 수 있습니다.\n\n지금 미사용으로 바꿀까요?')) {
+      toggleDeptActive(id, false);
+    }
+    return;
+  }
+  if (!confirm('"'+d.name+'" 부서를 삭제하시겠습니까?\n되돌릴 수 없습니다. 나중에 다시 쓸 수도 있다면 [미사용]을 권합니다.')) return;
+  db.collection('departments').doc(id).delete().then(() => {
+    wgDeptRemoveLocal(id);
+    localStorage.setItem('wg_departments', JSON.stringify(window._allDepartments || departments));
+    renderDeptTable();
+    if (typeof populateEmpFilterDept === 'function') populateEmpFilterDept();
+    showToast('🗑 부서가 삭제되었습니다');
+  }).catch(err => { console.error(err); showToast('❌ 삭제 실패: ' + err.message); });
+}
+// 사용/미사용: 미사용 부서(와 그 하위 부서)는 직원 조회·조직도·부서 선택 목록에서 빠진다. 데이터는 그대로.
+function toggleDeptActive(id, active, el) {
+  const all = window._allDepartments || departments;
+  const d = all.find(x => x.id === id);
+  if (!d) return;
+  if (!active) {
+    const co = d.companyId || DEFAULT_COMPANY_ID;
+    const sub = [], walk = pid => all.filter(x => x.parent === pid).forEach(x => { sub.push(x); walk(x.id); });
+    walk(id);
+    const names = [d.name].concat(sub.map(x => x.name));
+    const emps = (window._allEmployees || employees).filter(e => names.indexOf(e.dept) >= 0 && (e.companyId||DEFAULT_COMPANY_ID) === co && e.status !== '퇴직');
+    if (emps.length || sub.length) {
+      const msg = '"'+d.name+'"을(를) 미사용으로 바꿉니다.\n\n'
+        + (sub.length ? '· 하위 부서 '+sub.length+'개도 함께 숨겨집니다: '+sub.slice(0,6).map(x=>x.name).join(', ')+'\n' : '')
+        + (emps.length ? '· 아직 소속 직원 '+emps.length+'명이 있어, 이 사람들도 직원 조회·조직도에서 안 보이게 됩니다: '+emps.slice(0,6).map(e=>e.name).join(', ')+(emps.length>6?' 외':'')+'\n  (먼저 다른 부서로 옮기는 것을 권합니다)\n' : '')
+        + '\n계속할까요?';
+      if (!confirm(msg)) { if (el) el.checked = true; return; }
+    }
+  }
+  const was = !!d.inactive;
+  if (active) delete d.inactive; else d.inactive = true;
+  db.collection('departments').doc(id).set(d).then(() => {
+    localStorage.setItem('wg_departments', JSON.stringify(all));
+    renderDeptTable();
+    if (typeof populateEmpFilterDept === 'function') populateEmpFilterDept();
+    showToast(active ? '✅ "'+d.name+'" 사용으로 바꿨습니다' : '🙈 "'+d.name+'" 미사용 — 직원 조회·조직도에서 숨깁니다');
+  }).catch(err => { if (was) d.inactive = true; else delete d.inactive; if (el) el.checked = !was; console.error(err); showToast('❌ 저장 실패: ' + err.message); });
 }
 
 // ══════════════════════════════════════════════════
@@ -6432,7 +6507,8 @@ function renderOrgView() {
     const tot=employees.filter(e=>e.status!=='퇴직').length;
     function ca(id){const d=departments.find(x=>x.id===id);if(!d)return 0;return employees.filter(e=>e.dept===d.name&&e.status!=='퇴직').length+departments.filter(x=>x.parent===id).reduce((s,x)=>s+ca(x.id),0);}
     const r2=[...departments].filter(d=>!d.parent).sort((a,b)=>(a.sortOrder||99)-(b.sortOrder||99));
-    statsEl.innerHTML='<span style="font-weight:700">전체 '+tot+'명</span>'+r2.map(r=>'<span style="color:var(--t2);margin-left:8px">'+r.name+' <strong>'+ca(r.id)+'명</strong></span>').join('');
+    var ah=document.getElementById('orgview-agent-head'); if(ah) ah.innerHTML=wgAgentHeaderHtml();
+    statsEl.innerHTML=wgPeopleCountHtml(tot)+r2.map(r=>'<span style="color:var(--t2);margin-left:8px">'+r.name+' <strong>'+ca(r.id)+'명</strong></span>').join('');
   }
 
   const roots=[...departments].filter(d=>!d.parent).sort((a,b)=>(a.sortOrder||99)-(b.sortOrder||99));
@@ -6851,9 +6927,10 @@ function renderOrgView() {
           :'display:flex;flex-direction:column;align-items:center;width:'+EW+'px;cursor:pointer';
         const deptId2=departments.find(d=>d.name===(e.dept||''))||null;
         nodes+='<div style="'+boxStyle2+'"'+(e.concurrentFromCo?' title="'+e.concurrentFromCo+' 소속 겸직"':'')+' onclick="'+(deptId2?'showDeptDetail(\''+deptId2.id+'\')':'')+'">';
-        nodes+='<div style="width:76px;height:76px;border-radius:50%;overflow:hidden;border:'+avatarBorder2+';background:'+ebg+';display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;color:#fff;margin:0 auto">';
+        nodes+='<div style="position:relative;width:76px;height:76px;margin:0 auto">';
+        nodes+='<div style="width:76px;height:76px;border-radius:50%;overflow:hidden;border:'+avatarBorder2+';background:'+ebg+';display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;color:#fff;box-sizing:border-box">';
         nodes+=e.photo?'<img src="'+e.photo+'" style="width:100%;height:100%;object-fit:cover">':ini;
-        nodes+='</div>';
+        nodes+='</div>'+wgAgentBadge(76)+'</div>';
         nodes+='<div style="display:flex;align-items:center;gap:2px;margin-top:2px;max-width:'+(EW+8)+'px">';
         if(e.position) nodes+='<span style="font-size:18px;font-weight:700;color:#1e293b;white-space:nowrap">'+e.position+'</span>';
         nodes+='<span style="font-size:18px;font-weight:700;color:#1e293b;white-space:nowrap">'+e.name+'</span>';
@@ -6907,9 +6984,10 @@ function renderOrgView() {
         :'display:flex;flex-direction:column;align-items:center;width:'+BW+'px;overflow:hidden';
       let h='<div style="'+boxStyle+'"'+(e.concurrentFromCo?' title="'+e.concurrentFromCo+' 소속 겸직"':'')+'>';
       const AW=Math.min(BW-4,76);
-      h+='<div style="width:'+AW+'px;height:'+AW+'px;border-radius:50%;overflow:hidden;border:'+avatarBorder+';background:'+ebg+';display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;color:#fff;margin:0 auto">';
+      h+='<div style="position:relative;width:'+AW+'px;height:'+AW+'px;margin:0 auto">';
+      h+='<div style="width:'+AW+'px;height:'+AW+'px;border-radius:50%;overflow:hidden;border:'+avatarBorder+';background:'+ebg+';display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;color:#fff;box-sizing:border-box">';
       h+=e.photo?'<img src="'+e.photo+'" style="width:100%;height:100%;object-fit:cover">':ini;
-      h+='</div>';
+      h+='</div>'+wgAgentBadge(AW)+'</div>';
       h+='<div style="margin-top:4px;text-align:center;white-space:nowrap;overflow:hidden;width:'+BW+'px">';
       h+='<span style="font-size:16px;font-weight:700;color:#1e293b">'+((e.position==='대표이사')?'CEO':(e.position?e.position+' ':' '))+'</span>';
       h+='<span style="font-size:16px;font-weight:700;color:#1e293b">'+e.name+'</span>';
@@ -7001,7 +7079,8 @@ function renderOrgViewGeneric() {
   const statsEl=document.getElementById('orgview-stats');
   const activeEmps = employees.filter(e=>e.status!=='퇴직');
   if(statsEl){
-    statsEl.innerHTML='<span style="font-weight:700">전체 '+activeEmps.length+'명</span>';
+    var ah=document.getElementById('orgview-agent-head'); if(ah) ah.innerHTML=wgAgentHeaderHtml();
+    statsEl.innerHTML=wgPeopleCountHtml(activeEmps.length);
   }
 
   const roots=[...departments].filter(d=>!d.parent).sort((a,b)=>(a.sortOrder||99)-(b.sortOrder||99));
@@ -7076,8 +7155,9 @@ function renderOrgViewGeneric() {
         const ey = top + CH + 14 + i*EMP_ROW_H;
         const initial = (e.name||'').charAt(0);
         nodes += '<div style="position:absolute;left:'+listX+'px;top:'+ey+'px;width:'+EMP_ROW_W+'px;min-height:'+(EMP_ROW_H-10)+'px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:4px 0;z-index:2;box-sizing:border-box;'+(e.isConcurrent?'border:2px dashed #2563eb;border-radius:10px;background:rgba(37,99,235,.06)':'')+'"'+(e.concurrentFromCo?' title="'+e.concurrentFromCo+' 소속 겸직"':'')+'>' +
-          '<div style="width:58px;height:58px;flex-shrink:0;border-radius:50%;overflow:hidden;background:#64748b;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:#fff;border:1.5px solid #94a3b8">' +
-          (e.photo?'<img src="'+e.photo+'" style="width:100%;height:100%;object-fit:cover">':initial) + '</div>' +
+          '<div style="position:relative;width:58px;height:58px;flex-shrink:0">' +
+          '<div style="width:58px;height:58px;border-radius:50%;overflow:hidden;background:#64748b;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:#fff;border:1.5px solid #94a3b8;box-sizing:border-box">' +
+          (e.photo?'<img src="'+e.photo+'" style="width:100%;height:100%;object-fit:cover">':initial) + '</div>' + wgAgentBadge(58) + '</div>' +
           '<div style="font-size:13px;font-weight:700;color:#1e293b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:'+(EMP_ROW_W-12)+'px">' + (e.position||e.title||'') + ' ' + e.name + '</div>' +
         '</div>';
         if (listX + EMP_ROW_W > maxX) maxX = listX + EMP_ROW_W;
@@ -7287,6 +7367,36 @@ function showDeptDetail(deptId) {
   openModal('dept-detail-modal');
 }
 
+// ── AI Agent 배지 (임직원 1인당 AI Agent 1명) ──
+var WG_TAGLINE = 'GIS AI Agent DataPlatform Company';
+var WG_AGENT_NOTE = 'AI Agent: 임직원 1인당 AI Agent 1명이 함께 일합니다 (사진 우하단 로봇 배지)';
+function wgRobotSvg(px){
+  return '<svg width="'+px+'" height="'+px+'" viewBox="0 0 24 24" fill="none" aria-hidden="true">'
+    + '<line x1="12" y1="2.6" x2="12" y2="5.2" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>'
+    + '<circle cx="12" cy="2.4" r="1.3" fill="#fff"/>'
+    + '<rect x="4.5" y="5.5" width="15" height="11" rx="3.2" fill="#fff"/>'
+    + '<circle cx="9.3" cy="10.6" r="1.6" fill="#0f9b8e"/><circle cx="14.7" cy="10.6" r="1.6" fill="#0f9b8e"/>'
+    + '<rect x="9" y="13.4" width="6" height="1.3" rx=".65" fill="#0f9b8e"/>'
+    + '<rect x="7" y="17.4" width="10" height="4.4" rx="1.6" fill="#fff"/>'
+    + '<rect x="2.6" y="9" width="1.6" height="4" rx=".8" fill="#fff"/><rect x="19.8" y="9" width="1.6" height="4" rx=".8" fill="#fff"/>'
+    + '</svg>';
+}
+// 사진(지름 avatarPx) 우하단에 붙는 로봇 배지
+function wgAgentBadge(avatarPx){
+  var b = Math.round(avatarPx*0.4);
+  return '<span title="AI Agent" style="position:absolute;right:-2px;bottom:-2px;width:'+b+'px;height:'+b+'px;border-radius:50%;background:#0f9b8e;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;box-sizing:border-box;z-index:3">'+wgRobotSvg(Math.round(b*0.66))+'</span>';
+}
+function wgAgentHeaderHtml(){
+  return '<div style="text-align:left;line-height:1.35">'
+    + '<div style="font-size:17px;font-weight:500;color:#1f2d5c;letter-spacing:.1px">'+WG_TAGLINE+'</div>'
+    + '<div style="font-size:12px;color:#334155;margin-top:3px;display:flex;align-items:center;justify-content:flex-start;gap:5px">'
+    + '<span style="width:16px;height:16px;border-radius:50%;background:#0f9b8e;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0">'+wgRobotSvg(11)+'</span>'
+    + '<span><b style="color:#0f9b8e">AI Agent</b>: 임직원 1인당 AI Agent 1명이 함께 일합니다 (사진 우하단 로봇 배지)</span></div></div>';
+}
+function wgPeopleCountHtml(n){
+  return '<span style="font-weight:700">전체 '+n+'명</span><span style="font-weight:700;color:#0f9b8e;margin-left:4px">+ AI Agent '+n+'</span>';
+}
+
 // ── 1장 인쇄 ──
 function printOrgChart() {
   const chart = document.getElementById('orgview-chart');
@@ -7323,7 +7433,7 @@ function printOrgChart() {
   } catch(e){}
 
   // A4 landscape 가용: 281×185mm
-  const AW = 281, AH = 185;
+  const AW = 281, AH = 181;
   // px→mm: 96dpi 기준 1px = 0.2646mm
   const pxToMm = 0.2646;
   const scaleW = AW / (cW * pxToMm);
@@ -7340,17 +7450,21 @@ function printOrgChart() {
     allCSS +
     '*{box-sizing:border-box}' +
     'html,body{margin:0;padding:0;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}' +
-    '.hdr{width:'+AW+'mm;height:9mm;display:flex;justify-content:space-between;align-items:center;padding:0 3mm;border-bottom:0.4mm solid #1a1d2e}' +
+    '.hdr{width:'+AW+'mm;height:13mm;display:flex;justify-content:space-between;align-items:center;padding:0 3mm;border-bottom:0.4mm solid #1a1d2e}' +
     '.t{font-size:4mm;font-weight:700;color:#1a1d2e}.m{font-size:2.5mm;color:#666}' +
-    '.r strong{font-size:5mm;font-weight:700;color:#1a1d2e}.r{font-size:3mm;color:#444}' +
+    '.r strong{font-size:5mm;font-weight:700;color:#1a1d2e}.r{font-size:3mm;color:#444;text-align:right}.r .ag{color:#0f9b8e}' +
+    '.tag1{font-size:3.6mm;font-weight:500;color:#1f2d5c}.tag2{font-size:2.4mm;color:#334155;margin-top:.6mm}.tag2 b{color:#0f9b8e}' +
     '.chart-box{width:'+AW+'mm;height:'+AH+'mm;overflow:hidden;display:flex;justify-content:center;align-items:flex-start}' +
     '.chart-scale{zoom:'+scale.toFixed(4)+';width:'+cW+'px;height:'+cH+'px;position:relative;flex-shrink:0}' +
     '@media print{@page{size:A4 landscape;margin:8mm}' +
     'html,body{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}}' +
     '</style></head><body>' +
     '<div class="hdr">' +
-    '<div><div class="t">조직도'+(coName?' · '+coName:'')+'</div><div class="m">기준일자: '+today+'</div></div>' +
-    '<div class="r">전체 <strong>'+totalActive+'</strong>명</div></div>' +
+    '<div><div class="tag1">'+WG_TAGLINE+'</div><div class="tag2"><b>AI Agent</b>: 임직원 1인당 AI Agent 1명이 함께 일합니다 (사진 우하단 로봇 배지)</div></div>' +
+    '<div style="display:flex;align-items:center;gap:6mm">' +
+      '<div style="text-align:right"><div class="t">조직도'+(coName?' · '+coName:'')+'</div><div class="m">기준일자: '+today+'</div></div>' +
+      '<div class="r">전체 <strong>'+totalActive+'</strong>명 <span class="ag">+ AI Agent <strong class="ag">'+totalActive+'</strong></span></div>' +
+    '</div></div>' +
     '<div class="chart-box"><div class="chart-scale">' +
     inner.innerHTML +
     '</div></div>' +
