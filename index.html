@@ -1679,7 +1679,7 @@ select.form-input{cursor:pointer}
       <!-- 조직도 시뮬레이션 -->
       <div id="page-orgsim" class="page orgview-page">
         <div class="page-header">
-          <div><div class="page-title">🧪 조직도 시뮬레이션</div><div class="page-sub">드래그로 인원을 옮기고, 부서박스를 더블클릭해 이름을 바꿔보세요 (저장 전까지 실제 데이터는 바뀌지 않습니다)</div></div>
+          <div><div class="page-title">🧪 조직도 시뮬레이션</div><div class="page-sub">드래그로 인원을 옮기고, 부서박스를 더블클릭해 이름을 바꿔보세요 (저장 전까지 실제 데이터는 바뀌지 않습니다)</div><div id="orgsim-agent-head" style="margin-top:8px"></div></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <select class="form-input" id="orgsim-load-select" style="max-width:180px" onchange="orgsimLoadDraft(this.value)"><option value="">시나리오 불러오기...</option></select>
             <button class="btn btn-ghost btn-sm" onclick="orgsimDeleteDraft()" title="선택된 시나리오 삭제">🗑 시나리오 삭제</button>
@@ -1697,6 +1697,7 @@ select.form-input{cursor:pointer}
             <button class="btn btn-ghost btn-sm" onclick="orgsimZoom(0.15)">🔍+</button>
             <button class="btn btn-ghost btn-sm" onclick="orgsimZoom(-0.15)">🔍-</button>
             <button class="btn btn-ghost btn-sm" onclick="orgsimResetViewReal()">⊡ 맞춤</button>
+            <div id="orgsim-stats" style="margin-left:auto;display:flex;gap:8px;align-items:center;background:#fff;border:1px solid var(--border);border-radius:var(--r2);padding:6px 14px;font-size:12px"></div>
           </div>
           <div id="orgsim-wrap-real" style="flex:1;min-height:500px;overflow:hidden;background:var(--surface);border:1px solid var(--border);border-radius:var(--r2);position:relative;cursor:grab">
             <div id="orgsim-canvas-real" style="position:absolute;transform-origin:0 0;transform:scale(0.7) translate(20px,20px)">
@@ -8078,7 +8079,8 @@ function orgsimRenderGeneric() {
     const tot=employees.filter(e=>e.status!=='퇴직').length;
     function ca(id){const d=departments.find(x=>x.id===id);if(!d)return 0;return employees.filter(e=>orgsimCurrentDept(e)===d.name&&e.status!=='퇴직').length+departments.filter(x=>x.parent===id).reduce((s,x)=>s+ca(x.id),0);}
     const r2=[...departments].filter(d=>!d.parent).sort((a,b)=>(a.sortOrder||99)-(b.sortOrder||99));
-    statsEl.innerHTML='<span style="font-weight:700">전체 '+tot+'명</span>'+r2.map(r=>'<span style="color:var(--t2);margin-left:8px">'+orgsimDeptName(r)+' <strong>'+ca(r.id)+'명</strong></span>').join('');
+    var ah=document.getElementById('orgsim-agent-head'); if(ah) ah.innerHTML=wgAgentHeaderHtml();
+    statsEl.innerHTML=wgPeopleCountHtml(tot)+r2.map(r=>'<span style="color:var(--t2);margin-left:8px">'+orgsimDeptName(r)+' <strong>'+ca(r.id)+'명</strong></span>').join('');
   }
 
   const roots=[...departments].filter(d=>!d.parent).sort((a,b)=>(a.sortOrder||99)-(b.sortOrder||99));
@@ -8156,7 +8158,7 @@ function orgsimRenderGeneric() {
         nodes += '<div draggable="true" ondragstart="orgsimDragStartReal(event,\''+empId+'\')" onclick="orgsimEmpMenu(\''+empId+'\')" oncontextmenu="event.preventDefault();orgsimEmpMenu(\''+empId+'\')" title="클릭: 부서이동/직책/겸직/삭제 메뉴 · 드래그: 바로 부서 이동" style="position:absolute;left:'+listX+'px;top:'+ey+'px;width:'+EMP_ROW_W+'px;min-height:'+(EMP_ROW_H-10)+'px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:4px 0;z-index:2;box-sizing:border-box;cursor:pointer;'+(e.isConcurrent?'border:2px dashed #2563eb;border-radius:10px;background:rgba(37,99,235,.06)':'')+'"'+(e.concurrentFromCo?' title="'+e.concurrentFromCo+' 소속 겸직"':'')+'>' +
           '<div style="position:relative;width:58px;height:58px;flex-shrink:0">' +
           '<div style="width:58px;height:58px;border-radius:50%;overflow:hidden;background:#64748b;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:#fff;border:1.5px solid #94a3b8">' +
-          (e.photo?'<img src="'+e.photo+'" style="width:100%;height:100%;object-fit:cover">':initial) + '</div>';
+          (e.photo?'<img src="'+e.photo+'" style="width:100%;height:100%;object-fit:cover">':initial) + '</div>' + wgAgentBadge(58);
         if(_orgsimResignDateOverrides[empId]){
           var rd=_orgsimResignDateOverrides[empId].split('-');
           nodes += '<div style="position:absolute;top:-3px;right:-6px;white-space:nowrap;font-size:9px;background:#dc2626;color:#fff;padding:1px 4px;border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.3);z-index:5">'+rd[1]+'/'+rd[2]+'</div>';
@@ -8217,7 +8219,8 @@ function orgsimRenderReal() {
     const tot=employees.filter(e=>e.status!=='퇴직').length;
     function ca(id){const d=departments.find(x=>x.id===id);if(!d)return 0;return employees.filter(e=>e.dept===d.name&&e.status!=='퇴직').length+departments.filter(x=>x.parent===id).reduce((s,x)=>s+ca(x.id),0);}
     const r2=[...departments].filter(d=>!d.parent).sort((a,b)=>(a.sortOrder||99)-(b.sortOrder||99));
-    statsEl.innerHTML='<span style="font-weight:700">전체 '+tot+'명</span>'+r2.map(r=>'<span style="color:var(--t2);margin-left:8px">'+r.name+' <strong>'+ca(r.id)+'명</strong></span>').join('');
+    var ah=document.getElementById('orgsim-agent-head'); if(ah) ah.innerHTML=wgAgentHeaderHtml();
+    statsEl.innerHTML=wgPeopleCountHtml(tot)+r2.map(r=>'<span style="color:var(--t2);margin-left:8px">'+r.name+' <strong>'+ca(r.id)+'명</strong></span>').join('');
   }
 
   const roots=[...departments].filter(d=>!d.parent).sort((a,b)=>(a.sortOrder||99)-(b.sortOrder||99));
@@ -8646,7 +8649,7 @@ function orgsimRenderReal() {
         nodes+='<div style="position:relative;width:76px;margin:0 auto">';
         nodes+='<div style="width:76px;height:76px;border-radius:50%;overflow:hidden;border:'+avatarBorder2+';background:'+ebg+';display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;color:#fff">';
         nodes+=e.photo?'<img src="'+e.photo+'" style="width:100%;height:100%;object-fit:cover">':ini;
-        nodes+='</div>';
+        nodes+='</div>'+wgAgentBadge(76);
         if(_orgsimResignDateOverrides[orgsimEmpId(e)]){
           var rd2=_orgsimResignDateOverrides[orgsimEmpId(e)].split('-');
           nodes+='<div style="position:absolute;top:-3px;right:-8px;white-space:nowrap;font-size:10px;background:#dc2626;color:#fff;padding:1px 5px;border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.3);z-index:5">'+rd2[1]+'/'+rd2[2]+'</div>';
@@ -8709,7 +8712,7 @@ function orgsimRenderReal() {
       h+='<div style="position:relative;width:'+AW+'px;margin:0 auto">';
       h+='<div style="width:'+AW+'px;height:'+AW+'px;border-radius:50%;overflow:hidden;border:'+avatarBorder+';background:'+ebg+';display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;color:#fff">';
       h+=e.photo?'<img src="'+e.photo+'" style="width:100%;height:100%;object-fit:cover">':ini;
-      h+='</div>';
+      h+='</div>'+wgAgentBadge(AW);
       if(_orgsimResignDateOverrides[orgsimEmpId(e)]){
         var rd=_orgsimResignDateOverrides[orgsimEmpId(e)].split('-');
         h+='<div style="position:absolute;top:-3px;right:-6px;white-space:nowrap;font-size:9px;background:#dc2626;color:#fff;padding:1px 4px;border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.3);z-index:5">'+rd[1]+'/'+rd[2]+'</div>';
@@ -8822,7 +8825,7 @@ function orgsimPrint() {
   } catch(e){}
 
   // A4 landscape 가용: 281×185mm
-  const AW = 281, AH = 185;
+  const AW = 281, AH = 181;
   // px→mm: 96dpi 기준 1px = 0.2646mm
   const pxToMm = 0.2646;
   const scaleW = AW / (cW * pxToMm);
@@ -8839,17 +8842,21 @@ function orgsimPrint() {
     allCSS +
     '*{box-sizing:border-box}' +
     'html,body{margin:0;padding:0;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}' +
-    '.hdr{width:'+AW+'mm;height:9mm;display:flex;justify-content:space-between;align-items:center;padding:0 3mm;border-bottom:0.4mm solid #1a1d2e}' +
+    '.hdr{width:'+AW+'mm;height:13mm;display:flex;justify-content:space-between;align-items:center;padding:0 3mm;border-bottom:0.4mm solid #1a1d2e}' +
     '.t{font-size:4mm;font-weight:700;color:#1a1d2e}.m{font-size:2.5mm;color:#666}' +
-    '.r strong{font-size:5mm;font-weight:700;color:#1a1d2e}.r{font-size:3mm;color:#444}' +
+    '.r strong{font-size:5mm;font-weight:700;color:#1a1d2e}.r{font-size:3mm;color:#444;text-align:right}.r .ag{color:#0f9b8e}' +
+    '.tag1{font-size:3.6mm;font-weight:500;color:#1f2d5c}.tag2{font-size:2.4mm;color:#334155;margin-top:.6mm}.tag2 b{color:#0f9b8e}' +
     '.chart-box{width:'+AW+'mm;height:'+AH+'mm;overflow:hidden;display:flex;justify-content:center;align-items:flex-start}' +
     '.chart-scale{zoom:'+scale.toFixed(4)+';width:'+cW+'px;height:'+cH+'px;position:relative;flex-shrink:0}' +
     '@media print{@page{size:A4 landscape;margin:8mm}' +
     'html,body{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}}' +
     '</style></head><body>' +
     '<div class="hdr">' +
-    '<div><div class="t">조직도 시뮬레이션</div><div class="m">기준일자: '+today+'</div></div>' +
-    '<div class="r">전체 <strong>'+totalActive+'</strong>명</div></div>' +
+    '<div><div class="tag1">'+WG_TAGLINE+'</div><div class="tag2"><b>AI Agent</b>: 임직원 1인당 AI Agent 1명이 함께 일합니다 (사진 우하단 로봇 배지)</div></div>' +
+    '<div style="display:flex;align-items:center;gap:6mm">' +
+      '<div style="text-align:right"><div class="t">조직도 시뮬레이션</div><div class="m">기준일자: '+today+'</div></div>' +
+      '<div class="r">전체 <strong>'+totalActive+'</strong>명 <span class="ag">+ AI Agent <strong class="ag">'+totalActive+'</strong></span></div>' +
+    '</div></div>' +
     '<div class="chart-box"><div class="chart-scale">' +
     inner.innerHTML +
     '</div></div>' +
